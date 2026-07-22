@@ -1,0 +1,384 @@
+openapi: 3.1.0
+
+info:
+  title: interviewBuddy API
+  version: 1.0.0
+  description: |
+    Source of truth for the HTTP API between the frontend (`localhost:5173`) and
+    the backend (`localhost:8000`). Change this file first, then update both
+    sides — see CLAUDE.md, "API contract".
+
+    Scope is exactly the endpoints `specs/frontend.md` requires. The backend
+    also owns LLM *question generation* (`LLMProvider.generate_question`), but
+    no v1 screen invokes it, so no endpoint is defined for it here. Adding one
+    is a contract change, not an implementation detail.
+
+    The API exchanges text only. Audio never crosses this boundary — the
+    frontend owns speech capture and playback entirely (ADR-0001).
+
+servers:
+  - url: http://localhost:8000
+    description: Local backend
+
+tags:
+  - name: groups
+    description: The two fixed question categories.
+  - name: questions
+    description: Question CRUD and attempt history.
+  - name: feedback
+    description: LLM-backed evaluation of a spoken answer.
+
+paths:
+  /groups:
+    get:
+      tags: [groups]
+      operationId: listGroups
+      summary: List the question categories
+      description: |
+        Returns exactly the two seeded categories. Groups are not user-creatable
+        in v1 (specs/data-model.md), so there is no POST/PATCH/DELETE here.
+      responses:
+        "200":
+          description: The categories, with a question count each.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Group" }
+
+  /groups/{group}/questions:
+    parameters:
+      - $ref: "#/components/parameters/GroupName"
+    get:
+      tags: [questions]
+      operationId: listQuestions
+      summary: List the questions in one category
+      responses:
+        "200":
+          description: Questions in the category, each with its attempt count.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/QuestionSummary" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags: [questions]
+      operationId: createQuestion
+      summary: Add a question to a category
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QuestionInput" }
+      responses:
+        "201":
+          description: The created question, with `attempt_count` of 0.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QuestionSummary" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+
+  /questions/{questionId}:
+    parameters:
+      - $ref: "#/components/parameters/QuestionId"
+    get:
+      tags: [questions]
+      operationId: getQuestion
+      summary: Get one question with its full attempt history
+      description: |
+        Attempts are returned eagerly and ordered oldest → newest
+        (architecture.md §3, `AnswerRepository.get_question`). This endpoint
+        backs the Review screen and reads local storage only.
+      responses:
+        "200":
+          description: The question and every saved attempt at it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QuestionDetail" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [questions]
+      operationId: updateQuestion
+      summary: Edit a question's text
+      description: |
+        Changes `description` only. A question's group is immutable after
+        creation — moving a question between categories is out of scope
+        (specs/frontend.md).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QuestionInput" }
+      responses:
+        "200":
+          description: The updated question.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QuestionSummary" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+    delete:
+      tags: [questions]
+      operationId: deleteQuestion
+      summary: Delete a question and all of its attempts
+      description: |
+        Cascades: every answer row for this question is deleted with it. The
+        client is responsible for confirming this with the user first, naming
+        the attempt count (specs/frontend.md).
+      responses:
+        "204":
+          description: Deleted. The question and its attempts are gone.
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /questions/{questionId}/feedback:
+    parameters:
+      - $ref: "#/components/parameters/QuestionId"
+    post:
+      tags: [feedback]
+      operationId: requestFeedback
+      summary: Get feedback on a transcript without saving anything
+      description: |
+        Calls the model and returns the result. **Writes nothing.** The user
+        decides afterwards whether to keep the attempt; only then does the
+        client POST to `/questions/{questionId}/answers`. Splitting these two
+        steps is what makes "discard" leave no trace (specs/frontend.md).
+
+        Latency target: p95 under 12s (architecture.md §7).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FeedbackRequest" }
+      responses:
+        "200":
+          description: Feedback on the transcript. Not persisted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Feedback" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          $ref: "#/components/responses/ProviderUnavailable"
+
+  /questions/{questionId}/answers:
+    parameters:
+      - $ref: "#/components/parameters/QuestionId"
+    post:
+      tags: [questions]
+      operationId: addAnswer
+      summary: Save one attempt at a question
+      description: |
+        Transcript and both feedback fields are written together in a single
+        call — there is no code path that persists one without the other
+        (specs/data-model.md). Repeat attempts are expected and never overwrite
+        an earlier one (ADR-0006).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnswerInput" }
+      responses:
+        "201":
+          description: The saved attempt.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Answer" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+
+components:
+  parameters:
+    GroupName:
+      name: group
+      in: path
+      required: true
+      description: Category name, not id — the two names are stable and readable in URLs.
+      schema: { $ref: "#/components/schemas/GroupName" }
+
+    QuestionId:
+      name: questionId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 1
+
+  schemas:
+    GroupName:
+      type: string
+      description: The fixed v1 categories. Mirrors the backend `QuestionType` enum.
+      enum: [behavioral, system_design]
+
+    Group:
+      type: object
+      required: [id, name, question_count]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          $ref: "#/components/schemas/GroupName"
+        question_count:
+          type: integer
+          minimum: 0
+          description: How many questions this category holds.
+          example: 4
+
+    QuestionInput:
+      type: object
+      required: [description]
+      properties:
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: The question text. The only editable field on a question.
+          example: Tell me about a time you disagreed with a technical decision.
+
+    QuestionSummary:
+      description: A question as it appears in a list — no attempt bodies.
+      type: object
+      required: [id, group, description, created_at, attempt_count]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        group:
+          $ref: "#/components/schemas/GroupName"
+        description:
+          type: string
+          example: Tell me about a time you disagreed with a technical decision.
+        created_at:
+          type: string
+          format: date-time
+        attempt_count:
+          type: integer
+          minimum: 0
+          description: Saved attempts. 0 means Review is unavailable for this question.
+          example: 2
+
+    QuestionDetail:
+      description: A question with every saved attempt, oldest → newest.
+      allOf:
+        - $ref: "#/components/schemas/QuestionSummary"
+        - type: object
+          required: [attempts]
+          properties:
+            attempts:
+              type: array
+              items: { $ref: "#/components/schemas/Answer" }
+
+    FeedbackRequest:
+      type: object
+      required: [transcript]
+      properties:
+        transcript:
+          type: string
+          minLength: 1
+          description: |
+            The answer as text. Whether the user spoke it or typed it is not
+            represented here and the backend cannot tell the difference — by
+            design (ADR-0001).
+
+    Feedback:
+      description: |
+        Two free-text fields, matching the `answers` table columns
+        `feedback_strengths` and `feedback_improvements` one-to-one. Newlines
+        are significant; the client renders them as separate lines.
+      type: object
+      required: [strengths, improvements]
+      properties:
+        strengths:
+          type: string
+          example: |-
+            You anchored the story in one specific week rather than describing a
+            general habit.
+        improvements:
+          type: string
+          example: |-
+            You narrated in "we" throughout. Switch to "I" for the parts you
+            personally did.
+
+    AnswerInput:
+      type: object
+      required: [transcript, feedback]
+      properties:
+        transcript:
+          type: string
+          minLength: 1
+        feedback:
+          $ref: "#/components/schemas/Feedback"
+
+    Answer:
+      description: One saved attempt at a question.
+      type: object
+      required: [id, question_id, transcript, feedback, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        question_id:
+          type: integer
+          format: int64
+          example: 1
+        transcript:
+          type: string
+        feedback:
+          $ref: "#/components/schemas/Feedback"
+        created_at:
+          type: string
+          format: date-time
+
+    Error:
+      description: |
+        Every non-2xx body. Never carries provider response detail, a stack
+        trace, or a credential — see architecture.md §6.
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [not_found, invalid_request, provider_unavailable]
+        message:
+          type: string
+          description: Human-readable, safe to display verbatim.
+          example: No question with id 42.
+
+  responses:
+    NotFound:
+      description: The group or question does not exist.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+    InvalidRequest:
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+    ProviderUnavailable:
+      description: |
+        The model provider could not be reached. The client shows "cannot reach
+        the model provider" and keeps the user's transcript (architecture.md §7).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }

@@ -2,7 +2,7 @@
 
 A local-only software engineering interview prep tool. You answer spoken interview questions; Claude generates the questions and the feedback. Everything runs on your machine — no accounts, no cloud, no data leaving the box except the LLM API calls.
 
-**Status: v1 in design. No code yet.** This repo currently contains specifications and architecture decisions only. The layout below is the target, not the present.
+**Status: frontend implemented; backend not started.** `contracts/openapi.yaml` and `frontend/` exist. `backend/` does not yet — until it does, run the frontend against its in-memory fake backend (`VITE_USE_MOCK_API=true`).
 
 ## How it works
 
@@ -43,7 +43,19 @@ specs/       one file per feature
 
 ## Running locally
 
-Not yet runnable. Once `backend/` and `frontend/` exist:
+The frontend runs today, with no backend, against a fake in-memory API:
+
+```bash
+cd frontend
+npm install
+cp .env.local.example .env.local   # then set VITE_USE_MOCK_API=true
+npm run dev
+```
+
+Seeded questions and canned feedback, reset on every page reload. Nothing
+reaches a model.
+
+Once `backend/` exists, set `VITE_USE_MOCK_API=false` and run both:
 
 ```bash
 # backend
@@ -55,8 +67,6 @@ uvicorn app.main:app --reload --port 8000
 
 # frontend
 cd frontend
-npm install
-cp .env.local.example .env.local   # VITE_API_BASE_URL=http://localhost:8000
 npm run dev
 ```
 
