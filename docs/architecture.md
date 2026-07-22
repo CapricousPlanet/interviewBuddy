@@ -218,12 +218,19 @@ Nothing else reads the environment.
 | `CREDENTIAL_PROVIDER` | `env` | `main.py` | no |
 | `DATABASE_URL` | `sqlite:///./data/interviewbuddy.db` | `main.py` → `SqliteAnswerRepository` | no |
 | `CORS_ORIGINS` | `http://localhost:5173` | `main.py` | no |
-| `VITE_API_BASE_URL` | `http://localhost:8000` | frontend `api/client.ts` | no |
+| `VITE_API_BASE_URL` | `http://localhost:8000` | frontend `src/config.ts` | no |
+| `VITE_USE_MOCK_API` | `false` | frontend `src/config.ts` | no |
 
 Two things to note. `LLM_API_KEY` is deliberately vendor-neutral — swapping to
 OpenAI changes `LLM_PROVIDER`, not the name of the secret. And the model ID is
 config, not a literal: it appears in this table and in `.env.example`, and
 nowhere in the code.
+
+`VITE_USE_MOCK_API` selects `createMockClient` over `createHttpClient` in
+`frontend/src/api/createApiClient.ts` — an in-memory fake backend with seeded
+questions and canned feedback, so the frontend can be run and reviewed before
+`backend/` exists. It is a development aid: nothing it returns comes from a
+model, and nothing it stores survives a page reload.
 
 ---
 

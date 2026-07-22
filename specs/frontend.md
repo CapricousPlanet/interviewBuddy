@@ -117,11 +117,23 @@ saved.
 - Difficulty/topic customization, coding/algorithm questions, auth/multi-user
   (README non-goals, unchanged).
 
-## Open (deferred to implementation)
+## Resolved during implementation
 
-- `contracts/openapi.yaml` does not exist yet. Before frontend code lands,
-  the endpoints implied above (`GET /groups`, `GET/POST /groups/:g/questions`,
-  `PATCH`/`DELETE /questions/:id`, `POST /questions/:id/answers`,
-  `GET /questions/:id`) need to be authored there first, per CLAUDE.md's
-  "change the contract first" rule — not hand-shaped independently by
-  frontend and backend.
+- `contracts/openapi.yaml` now exists and was authored before any frontend
+  code, per CLAUDE.md's "change the contract first" rule.
+- Getting feedback and saving an attempt are **two separate endpoints**
+  (`POST /questions/:id/feedback`, then `POST /questions/:id/answers`). One
+  combined call could not implement "decline to save writes nothing" — the row
+  would already exist by the time the user was asked. The feedback endpoint
+  persists nothing.
+- `Feedback` carries `strengths` and `improvements` as two free-text strings,
+  matching the `answers` columns in [data-model.md](data-model.md) exactly.
+  Newlines within them are significant; the UI renders each line as a bullet.
+
+## Still open
+
+- No screen calls the backend's `generate_question`. Questions reach the pool
+  only by the user typing them, so LLM question generation — which README and
+  architecture.md both describe — has no route into the UI and no endpoint in
+  the contract. Either v1 ships with manual entry only, or a "generate a
+  question" action needs specifying here and adding to the contract.
