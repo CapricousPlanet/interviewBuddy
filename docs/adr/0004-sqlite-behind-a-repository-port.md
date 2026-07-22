@@ -1,6 +1,6 @@
 # ADR-0004: Persistence sits behind a `SessionRepository` port
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0006
 - **Date:** 2026-07-22
 - **Deciders:** project owner
 
