@@ -8,7 +8,7 @@ A local-only software engineering interview prep tool. You answer spoken intervi
 
 - **Frontend** (React + Vite) owns all audio. Browser `SpeechRecognition` turns your spoken answer into text; `SpeechSynthesis` reads questions and feedback aloud.
 - **Backend** (FastAPI) exchanges only text with the frontend — it never touches audio. It asks the LLM for one interview question at a time (behavioral or system design), and for feedback immediately after each answer.
-- **SQLite** stores session history locally for later review.
+- **SQLite** stores every question and answer attempt locally for later review.
 
 Frontend and backend are decoupled over HTTP (`localhost:5173` ↔ `localhost:8000`).
 
@@ -17,8 +17,8 @@ Frontend and backend are decoupled over HTTP (`localhost:5173` ↔ `localhost:80
 1. Backend generates a question (behavioral or system design).
 2. You answer by voice.
 3. Backend sends your transcript for feedback, tailored to the question type.
-4. Feedback appears immediately; you move to the next question.
-5. Past sessions are viewable in a read-only history view.
+4. Feedback appears immediately; you can retry the same question or move to the next one.
+5. Past questions and every past attempt at them are viewable in a read-only history view.
 
 ## Documentation
 
@@ -64,7 +64,7 @@ Open `http://localhost:5173` in Chrome (best Web Speech API support).
 
 ## v1 scope
 
-**In:** behavioral + system design questions, one at a time, immediate feedback, local session history.
+**In:** behavioral + system design questions, one at a time, immediate feedback, retrying a question, local answer history.
 
 **Out:** coding/algorithm questions, code editor, auth/multi-user, cloud deployment, curated question bank, end-of-session report, editing past answers, difficulty/topic customization, streaming feedback, non-Chrome speech fallback.
 

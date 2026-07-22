@@ -70,7 +70,7 @@ Rules, in order of importance:
    Break it and P2 is dead regardless of how many interfaces exist.
 2. **`domain/` imports nothing** from this project except other `domain/`
    modules, and no third-party I/O library. It holds entities
-   (`Session`, `Question`, `Answer`, `Feedback`), enums (`QuestionType`), and
+   (`QuestionGroup`, `Question`, `Answer`), enums (`QuestionType`), and
    pure rules. It is trivially testable with no fixtures.
 3. **Vendor SDK imports are confined to `adapters/`.** `import anthropic`,
    `import openai`, `import sqlite3` appear nowhere else.
@@ -85,16 +85,15 @@ backend/app/
   main.py                     # composition root: config → adapters → services
   config.py                   # config surface (§5) — names/defaults, no secrets
   domain/
-    models.py                 # Session, Question, Answer, Feedback, QuestionType
-    rules.py                  # pure rules (e.g. session completion validity)
+    models.py                 # QuestionGroup, Question, Answer, QuestionType
+    rules.py                  # pure rules (e.g. attempt ordering)
   ports/
     llm_provider.py           # LLMProvider
     credential_provider.py    # CredentialProvider
-    session_repository.py     # SessionRepository
+    answer_repository.py      # AnswerRepository
   services/
-    question_service.py       # "generate the next question for a session"
-    feedback_service.py       # "produce feedback for one answer"
-    session_service.py        # "session lifecycle"
+    question_service.py       # "generate the next question for a category"
+    feedback_service.py       # "produce feedback for one answer attempt"
   adapters/
     llm/anthropic_provider.py
     llm/prompts.py            # prompt text (Anthropic-shaped; lives with adapter)
@@ -102,8 +101,8 @@ backend/app/
     persistence/sqlite_repository.py
     persistence/schema.sql
   api/
-    routers/sessions.py
     routers/questions.py
+    routers/answers.py
     schemas.py                # generated from contracts/openapi.yaml
 ```
 
@@ -138,7 +137,8 @@ class LLMProvider(Protocol):
 | **Cost accepted** | The port is deliberately narrow: no streaming, no tool use, no thinking-block exposure. Those are Anthropic-shaped concepts. If v2 wants streaming feedback, the port changes — see ADR-0002 for why that is the right trade at v1. |
 
 `asked_so_far` is passed in rather than held by the provider: the provider is
-stateless, and the service owns the session state.
+stateless, and the service owns the state (which questions have already been
+asked in this category).
 
 ### `CredentialProvider`
 
@@ -153,25 +153,24 @@ class CredentialProvider(Protocol):
 | **Plausible second** | `KeyringCredentialProvider` (OS keychain), so a desktop build never writes a plaintext key to disk |
 | **Cost accepted** | Missing-secret failures surface at startup, not at import time. `main.py` must fail loudly and early with the *name* of the missing secret — never its value. |
 
-### `SessionRepository`
+### `AnswerRepository`
 
 ```python
-class SessionRepository(Protocol):
-    def create_session(self, question_type: QuestionType) -> Session: ...
-    def get_session(self, session_id: SessionId) -> Session | None: ...
-    def list_sessions(self) -> list[Session]: ...
-    def add_question(self, session_id: SessionId, text: str) -> Question: ...
+class AnswerRepository(Protocol):
+    def list_groups(self) -> list[QuestionGroup]: ...
+    def create_question(self, group: QuestionType, text: str) -> Question: ...
+    def list_questions(self, group: QuestionType | None = None) -> list[Question]: ...
+    def get_question(self, question_id: QuestionId) -> Question | None: ...
     def add_answer(
         self, question_id: QuestionId, transcript: str, feedback: Feedback
     ) -> Answer: ...
-    def complete_session(self, session_id: SessionId) -> Session: ...
 ```
 
 | | |
 |---|---|
-| **Today** | `SqliteSessionRepository` |
-| **Plausible second** | `InMemorySessionRepository` for tests; Postgres if multi-user ever lands (currently a v1 non-goal) |
-| **Cost accepted** | No transactions across repository calls, and no lazy loading. `get_session` returns the session with its questions and answers eagerly. At single-user local scale this is free; at any other scale it is not. |
+| **Today** | `SqliteAnswerRepository` |
+| **Plausible second** | `InMemoryAnswerRepository` for tests; Postgres if multi-user ever lands (currently a v1 non-goal) |
+| **Cost accepted** | No transactions across repository calls, and no lazy loading. `get_question` returns the question with all of its answer attempts eagerly, ordered oldest → newest. At single-user local scale this is free; at any other scale it is not. See ADR-0006. |
 
 ---
 
@@ -184,7 +183,7 @@ that port. A new adapter is "done" when it passes the existing suite unchanged.
 backend/tests/contracts/
   test_llm_provider_contract.py         # runs against Anthropic + Stub
   test_credential_provider_contract.py  # runs against Env + InMemory
-  test_session_repository_contract.py   # runs against Sqlite + InMemory
+  test_answer_repository_contract.py    # runs against Sqlite + InMemory
 ```
 
 This is what makes P2 verifiable rather than aspirational: substitutability is
@@ -206,7 +205,7 @@ Nothing else reads the environment.
 | `LLM_EFFORT` | `high` | `main.py` → `AnthropicProvider` | no |
 | `LLM_API_KEY` | *(none — required)* | `EnvCredentialProvider` | **yes** |
 | `CREDENTIAL_PROVIDER` | `env` | `main.py` | no |
-| `DATABASE_URL` | `sqlite:///./data/interviewbuddy.db` | `main.py` → `SqliteSessionRepository` | no |
+| `DATABASE_URL` | `sqlite:///./data/interviewbuddy.db` | `main.py` → `SqliteAnswerRepository` | no |
 | `CORS_ORIGINS` | `http://localhost:5173` | `main.py` | no |
 | `VITE_API_BASE_URL` | `http://localhost:8000` | frontend `api/client.ts` | no |
 
@@ -246,7 +245,7 @@ P3 is a repository and process concern, not an interface concern. Four rules:
 | Feedback latency | p95 under 12s; same treatment |
 | Offline behavior | LLM calls fail with a clear "cannot reach the model provider" message. History remains fully browsable — it never touches the network. |
 | Data retention | Indefinite and local. No automatic deletion in v1; the DB is a single file the user can delete. |
-| Concurrency | Single user, single session at a time. Not designed for concurrent writers. |
+| Concurrency | Single user, single request at a time. Not designed for concurrent writers. |
 | Browser support | Chrome only. Other browsers show an explicit unsupported message rather than degrading silently. |
 
 ---
@@ -274,7 +273,7 @@ graph TD
     subgraph Local["Local machine"]
         FE["Frontend<br/><i>React + Vite, :5173</i><br/>Web Speech API — owns all audio"]
         BE["Backend<br/><i>FastAPI, :8000</i><br/>text only, never audio"]
-        DB[("SQLite<br/><i>sessions, questions, answers</i>")]
+        DB[("SQLite<br/><i>groups, questions, answers</i>")]
     end
 
     LLM["Anthropic API"]
@@ -293,10 +292,9 @@ graph TD
 
     QS["services/question_service"]
     FS["services/feedback_service"]
-    SS["services/session_service"]
 
     LP(["ports/LLMProvider"])
-    SR(["ports/SessionRepository"])
+    AR(["ports/AnswerRepository"])
     CP(["ports/CredentialProvider"])
 
     AP["adapters/llm/anthropic_provider"]
@@ -305,16 +303,14 @@ graph TD
 
     R --> QS
     R --> FS
-    R --> SS
 
     QS --> LP
-    QS --> SR
+    QS --> AR
     FS --> LP
-    FS --> SR
-    SS --> SR
+    FS --> AR
 
     AP -.implements.-> LP
-    SQ -.implements.-> SR
+    SQ -.implements.-> AR
     EC -.implements.-> CP
     EC --> AP
 ```
