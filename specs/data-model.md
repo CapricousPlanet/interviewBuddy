@@ -95,6 +95,12 @@ CREATE INDEX idx_answers_question_time ON answers(question_id, created_at);
   [architecture.md §7](../docs/architecture.md)).
 - Filtering questions by group (`list_questions(group=...)`) returns only
   questions in that group.
+- `update_question` changes a question's `description` and leaves its
+  `group_id` and existing answers untouched.
+- `delete_question` removes the question and all of its answer rows; no
+  orphaned `answers` row can reference a deleted `question_id`.
+- `update_question`/`delete_question` on a non-existent `question_id` fails
+  rather than silently succeeding.
 
 ## Out of scope
 
