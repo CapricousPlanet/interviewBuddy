@@ -1,6 +1,8 @@
 # Architecture
 
-Status: **v1 in design.** This describes the target system. No code exists yet.
+Status: **v1 implemented.** This describes the system as built. The boundaries
+in §2 are enforced by `backend/tests/test_architecture.py`, which reads every
+module's imports.
 
 This document is the standing description of *how* the system is put together.
 Individual decisions and the reasoning behind them are recorded in
@@ -78,7 +80,7 @@ Rules, in order of importance:
    adapter implements which port. It reads config, constructs adapters, injects
    them into services.
 
-Target layout:
+Layout:
 
 ```
 backend/app/
@@ -87,24 +89,40 @@ backend/app/
   domain/
     models.py                 # QuestionGroup, Question, Answer, QuestionType
     rules.py                  # pure rules (e.g. attempt ordering)
+    errors.py                 # the failures every layer speaks in
   ports/
     llm_provider.py           # LLMProvider
     credential_provider.py    # CredentialProvider
     answer_repository.py      # AnswerRepository
   services/
-    question_service.py       # "generate the next question for a category"
+    catalog_service.py        # "serve the use cases that touch only local storage"
     feedback_service.py       # "produce feedback for one answer attempt"
+    question_service.py       # "generate the next question for a category"
   adapters/
     llm/anthropic_provider.py
+    llm/stub_provider.py      # second implementation: offline, no key
     llm/prompts.py            # prompt text (Anthropic-shaped; lives with adapter)
     credentials/env_credentials.py
+    credentials/in_memory_credentials.py
     persistence/sqlite_repository.py
+    persistence/in_memory_repository.py
     persistence/schema.sql
   api/
+    dependencies.py           # resolves services for routers
+    errors.py                 # every failure → the contract's error body
+    schemas.py                # hand-maintained against contracts/openapi.yaml
+    routers/groups.py
     routers/questions.py
     routers/answers.py
-    schemas.py                # generated from contracts/openapi.yaml
+    routers/feedback.py
 ```
+
+Two notes on where this differs from the sketch this document originally
+carried. There is a third service, `catalog_service`, because the question
+CRUD the frontend needs touches storage only and involves no model — folding it
+into `feedback_service` would have given that module two responsibilities. And
+there are four routers rather than two, one per tag in the contract, for the
+same reason.
 
 Note that `prompts.py` sits under `adapters/llm/`, not at the top level. Prompt
 text is shaped by the vendor's behavior, so it is part of the implementation,
@@ -308,6 +326,7 @@ graph TD
 graph TD
     R["api/routers<br/><i>HTTP, validation</i>"]
 
+    CS["services/catalog_service"]
     QS["services/question_service"]
     FS["services/feedback_service"]
 
@@ -319,9 +338,11 @@ graph TD
     SQ["adapters/persistence/sqlite_repository"]
     EC["adapters/credentials/env_credentials"]
 
+    R --> CS
     R --> QS
     R --> FS
 
+    CS --> AR
     QS --> LP
     QS --> AR
     FS --> LP

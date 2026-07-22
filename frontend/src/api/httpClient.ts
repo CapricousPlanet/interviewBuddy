@@ -52,7 +52,10 @@ export function createHttpClient(baseUrl: string): ApiClient {
     return body as T;
   }
 
-  const json = (value: unknown): RequestInit["body"] => JSON.stringify(value);
+  // Returns `string`, not `RequestInit["body"]`: that alias includes
+  // `undefined`, which `exactOptionalPropertyTypes` refuses to assign to
+  // `body` at the call sites below.
+  const json = (value: unknown): string => JSON.stringify(value);
 
   return {
     listGroups: () => send<Group[]>("/groups"),
