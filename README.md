@@ -2,7 +2,7 @@
 
 A local-only software engineering interview prep tool. You answer spoken interview questions; Claude generates the questions and the feedback. Everything runs on your machine — no accounts, no cloud, no data leaving the box except the LLM API calls.
 
-**Status: frontend implemented; backend not started.** `contracts/openapi.yaml` and `frontend/` exist. `backend/` does not yet — until it does, run the frontend against its in-memory fake backend (`VITE_USE_MOCK_API=true`).
+**Status: frontend and backend implemented.** Both sides of `contracts/openapi.yaml` exist. The frontend can still be run alone against its in-memory fake backend (`VITE_USE_MOCK_API=true`).
 
 ## How it works
 
@@ -31,7 +31,7 @@ Frontend and backend are decoupled over HTTP (`localhost:5173` ↔ `localhost:80
 | [docs/traceability.md](docs/traceability.md) | Requirement ID → spec → test mapping |
 | [CLAUDE.md](CLAUDE.md) | Guardrails loaded into every agent session |
 
-## Target project structure
+## Project structure
 
 ```
 backend/     FastAPI app — api/ services/ ports/ adapters/ domain/
@@ -43,34 +43,54 @@ specs/       one file per feature
 
 ## Running locally
 
-The frontend runs today, with no backend, against a fake in-memory API:
+Run both halves, in two terminals:
 
 ```bash
+# backend  (http://localhost:8000)
+cd backend
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env          # then fill in LLM_API_KEY
+uvicorn app.main:build_app --factory --reload --port 8000
+
+# frontend  (http://localhost:5173)
 cd frontend
 npm install
-cp .env.local.example .env.local   # then set VITE_USE_MOCK_API=true
-npm run dev
-```
-
-Seeded questions and canned feedback, reset on every page reload. Nothing
-reaches a model.
-
-Once `backend/` exists, set `VITE_USE_MOCK_API=false` and run both:
-
-```bash
-# backend
-cd backend
-python -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env          # fill in LLM_API_KEY
-uvicorn app.main:app --reload --port 8000
-
-# frontend
-cd frontend
+cp .env.local.example .env.local   # VITE_USE_MOCK_API=false
 npm run dev
 ```
 
 Open `http://localhost:5173` in Chrome (best Web Speech API support).
+
+`uvicorn` takes `--factory` because `app.main:build_app` is a factory: importing
+the module never demands a credential, only starting the server does. A missing
+`LLM_API_KEY` fails at startup naming the *variable*, never printing a value.
+
+### Without an API key
+
+Set `LLM_PROVIDER=stub` to run the whole app offline against canned feedback —
+useful for working on the UI, never for real practice, since nothing reaches a
+model:
+
+```bash
+LLM_PROVIDER=stub uvicorn app.main:build_app --factory --reload --port 8000
+```
+
+The frontend has its own equivalent: `VITE_USE_MOCK_API=true` runs it against an
+in-memory fake backend with seeded questions, reset on every page reload — no
+backend process required at all.
+
+### Tests
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+pytest
+```
+
+The default run is offline. `pytest -m network` additionally runs the
+`LLMProvider` contract suite against the real Anthropic API, which needs
+`LLM_API_KEY` and costs money.
 
 ## v1 scope
 

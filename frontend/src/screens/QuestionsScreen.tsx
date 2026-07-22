@@ -4,7 +4,7 @@ import { useCallback, useState, type FormEvent } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { useApi } from "../api/ApiContext";
 import { messageFor } from "../api/errors";
-import type { QuestionSummary } from "../api/types";
+import type { GroupName, QuestionSummary } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Crumbs } from "../components/Crumbs";
 import { Notice } from "../components/Notice";
@@ -31,13 +31,17 @@ export function QuestionsScreen() {
 
   if (!group) return <Navigate to="/" replace />;
 
+  // Re-bound after the guard: TypeScript hoists the function declarations
+  // below, so the narrowing above does not reach inside them.
+  const category: GroupName = group;
+
   async function addQuestion(event: FormEvent) {
     event.preventDefault();
     if (!draft.trim()) return;
     setAdding(true);
     setActionError(null);
     try {
-      await api.createQuestion(group, draft);
+      await api.createQuestion(category, draft);
       setDraft("");
       reload();
     } catch (cause) {
