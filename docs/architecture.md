@@ -159,12 +159,23 @@ class CredentialProvider(Protocol):
 class AnswerRepository(Protocol):
     def list_groups(self) -> list[QuestionGroup]: ...
     def create_question(self, group: QuestionType, text: str) -> Question: ...
+    def update_question(self, question_id: QuestionId, text: str) -> Question: ...
+    def delete_question(self, question_id: QuestionId) -> None: ...
     def list_questions(self, group: QuestionType | None = None) -> list[Question]: ...
     def get_question(self, question_id: QuestionId) -> Question | None: ...
     def add_answer(
         self, question_id: QuestionId, transcript: str, feedback: Feedback
     ) -> Answer: ...
 ```
+
+`update_question` edits only `description` — `group_id` is immutable after
+creation (moving a question between categories is not a v1 requirement).
+`delete_question` cascades to the question's answers: deleting a question
+deletes its attempt history with it, since an orphaned answer row has no
+use. This does not reopen ADR-0006/README's "editing past answers" non-goal,
+which is about mutating an existing *answer's* transcript — the question's
+own text and lifecycle were simply never specified until `specs/frontend.md`
+needed them.
 
 | | |
 |---|---|
