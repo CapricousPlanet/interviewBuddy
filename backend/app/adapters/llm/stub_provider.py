@@ -11,22 +11,30 @@ from app.domain.models import Feedback, Question, QuestionType
 _CANNED: dict[QuestionType, Feedback] = {
     QuestionType.BEHAVIORAL: Feedback(
         strengths=(
-            "You anchored the story in one specific week rather than describing a general habit.\n"
-            "The outcome includes a process change that outlived the incident."
+            "The process change you drove afterwards reached beyond your own team, "
+            "which is real ownership at scope.\n"
+            "You named the specific alignment conversation you had with a peer lead, "
+            "not just what you personally executed."
         ),
         improvements=(
-            'You narrated in "we" throughout. Switch to "I" for the parts you personally did.\n'
-            "You never said what would have happened otherwise. One sentence of stakes helps."
+            "The result is stated as your team's output, not your influence on it — "
+            "name the decision only you pushed for.\n"
+            "There's no sign of a trade-off you made under ambiguity; a Staff answer "
+            "shows the call, not just the task."
         ),
     ),
     QuestionType.SYSTEM_DESIGN: Feedback(
         strengths=(
-            "Opening with capacity math before naming any component is the right order.\n"
-            "You justified the cache from the working-set size rather than reflexively."
+            "You justified the cache from the working-set size and named the "
+            "consistency model you were giving up, not just the component.\n"
+            "Walking through what a client sees mid-failover is genuine failure-mode "
+            "depth, not just naming that failure exists."
         ),
         improvements=(
-            "You chose a sharding strategy without discussing what it costs you.\n"
-            "Nothing about failure yet. Walk through what a user sees when a shard is unreachable."
+            "You chose a sharding strategy without saying what alternative you "
+            "rejected or why — a trade-off named isn't a trade-off justified.\n"
+            "Nothing about how this holds at 10x, and no rollout or rollback story — "
+            "a Staff answer thinks past the steady state."
         ),
     ),
 }

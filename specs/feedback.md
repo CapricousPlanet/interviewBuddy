@@ -30,13 +30,24 @@ client call `POST /questions/{id}/answers`.
    and the prompt tells the model to judge substance rather than
    transcription quality (ADR-0001).
 4. The rubric is chosen by the question's category, not by anything in the
-   request:
-   - **behavioral** — a specific situation over a general habit; the
-     candidate's own actions as "I" not "we"; a concrete result; what
-     changed afterwards.
-   - **system_design** — requirements and capacity before components;
-     justified choices with trade-offs; read path separated from write
-     path; failure and degradation discussed.
+   request. Every candidate is judged against the same fixed bar — a FAANG
+   Staff Software Engineer bar-raiser standard — regardless of how they
+   answer; this is not user-selectable, so it is not difficulty/topic
+   customization (README v1 non-goals):
+   - **behavioral** — scope of impact beyond the candidate's own task
+     (team, cross-team, or org); ownership and bias for action, including
+     owning failure; influence without authority (aligning peers, pushing
+     back on leadership, mentoring); technical judgment shown through a
+     trade-off or prioritization call, not just tasks completed; and a
+     systemic lesson or change that outlived the incident, with impact
+     quantified at a matching scope.
+   - **system_design** — requirements and capacity established before
+     components, including non-functional requirements surfaced
+     unprompted (consistency vs. availability, compliance, cost);
+     trade-offs justified by naming what was rejected and why; failure
+     reasoning covering blast radius and graceful degradation, not just
+     that failure was discussed; an evolution path at 10x scale or under
+     migration; and operational maturity (observability, rollout/rollback).
 5. The model returns exactly two fields, `strengths` and `improvements`,
    matching the `answers` table columns one-to-one. Newlines within them are
    significant — one point per line, no bullet characters, since the client
